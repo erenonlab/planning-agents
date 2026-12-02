@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actualités du service</title>
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<style>
+  :root { --ink:#1f2a37; --muted:#6b7280; --line:#e5e7eb; --bg:#fff;
+    --red:#d62828; --red-bg:#fdecec; --blue:#2b6cb0; --blue-bg:#eaf2fb; --green:#2f855a; --green-bg:#e8f5ee; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:12px 14px; font:14px/1.45 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  #alert { display:none; align-items:center; gap:10px; padding:10px 14px; margin-bottom:12px; border-radius:8px;
+    background:var(--red); color:#fff; font-weight:700; letter-spacing:.3px; animation:blink 1.1s ease-in-out infinite; }
+  #alert.on { display:flex; }
+  .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; align-items:start; }
+  .col { border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .col h2 { margin:0; padding:9px 12px; font-size:14px; display:flex; justify-content:space-between; align-items:center; }
+  .col h2 .n { font-size:12px; padding:1px 9px; border-radius:99px; background:rgba(255,255,255,.75); color:var(--ink); }
+  .col.urg h2 { background:var(--red); color:#fff; }
+  .col.pro h2 { background:var(--blue); color:#fff; }
+  .col.vie h2 { background:var(--green); color:#fff; }
+  .col.urg.has h2 { animation:blink 1.1s ease-in-out infinite; }
+  .list { padding:8px; display:flex; flex-direction:column; gap:8px; min-height:56px; }
+  .card { padding:9px 11px; border-radius:8px; border-left:5px solid; background:#fff; }
+  .urg .card { background:var(--red-bg); border-color:var(--red); animation:pulse 1.6s ease-out infinite; }
+  .pro .card { background:var(--blue-bg); border-color:var(--blue); }
+  .vie .card { background:var(--green-bg); border-color:var(--green); }
+  .urg .card .msg { font-weight:700; color:#8f1111; }
+  .msg { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .meta { margin-top:3px; font-size:12px; color:var(--muted); }
+  .none { padding:10px 4px; font-size:13px; color:var(--muted); font-style:italic; }
+  .urg:not(.has) .none { color:var(--green); font-style:normal; }
+  #msg { margin:16px 0; color:var(--muted); }
+  .form { margin-top:14px; border-top:1px solid var(--line); padding-top:6px; }
+  .form summary { cursor:pointer; font-weight:600; padding:8px 0; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:8px; }
+  label, .field { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  select, input, textarea { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  textarea { width:100%; min-height:62px; resize:vertical; }
+  button { font:inherit; border:1px solid var(--line); background:#f6f7f9; border-radius:6px; padding:5px 12px; cursor:pointer; color:var(--ink); }
+  button:hover { background:#eceff3; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  .seg { display:flex; gap:4px; flex-wrap:wrap; }
+  .seg button { background:#fff; }
+  .seg button[aria-pressed=true] { border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink); font-weight:600; }
+  .primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .primary:hover { background:#374151; }
+  #status { font-size:13px; } #status.err { color:#b42318; } #status.ok { color:#1a7f4b; }
+  .x { margin-top:6px; padding:2px 9px; font-size:12px; background:transparent; color:var(--muted); }
+  .x.sure { background:var(--red); color:#fff; border-color:var(--red); }
+  @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:.45; } }
+  @keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(214,40,40,.55); } 70%,100% { box-shadow:0 0 0 9px rgba(214,40,40,0); } }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; } }
+</style>
+</head>
+<body>
+<div id="alert" role="alert"></div>
+<div id="msg">En attente des données Grist…</div>
+<div class="cols" id="cols" style="display:none">
+  <section class="col urg" id="c-urg"><h2><span>🚨 Urgences</span><span class="n" id="n-urg">0</span></h2><div class="list" id="l-urg"></div></section>
+  <section class="col pro" id="c-pro"><h2><span>📢 Infos pro</span><span class="n" id="n-pro">0</span></h2><div class="list" id="l-pro"></div></section>
+  <section class="col vie" id="c-vie"><h2><span>🎉 Vie du service</span><span class="n" id="n-vie">0</span></h2><div class="list" id="l-vie"></div></section>
+</div>
+
+<details class="form" id="form">
+  <summary>➕ Ajouter une actualité</summary>
+  <div class="row">
+    <div class="field"><span>Type</span><div class="seg" id="f-type"></div></div>
+    <label>Auteur<select id="f-auteur"></select></label>
+    <label>Du<input type="date" id="f-d1"></label>
+    <label>Jusqu’au<input type="date" id="f-d2"></label>
+  </div>
+  <label>Message<textarea id="f-msg" maxlength="500"></textarea></label>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" id="add">Publier</button>
+    <span id="status" role="status"></span>
+  </div>
+</details>
+
+<script>
+/* ===== À MODIFIER ===== */
+const AGENTS = ["Agent 1","Agent 2","Agent 3","Agent 4","Agent 5","Agent 6","Agent 7"];
+const TYPES = [   // "v" doit être identique aux options de la colonne Type dans Grist
+  { v:"🚨 Urgent" }, { v:"📢 Info pro" }, { v:"🎉 Vie du service" }
+];
+/* ===================== */
+let rows = [], cols = null, chosen = null;
+const $ = id => document.getElementById(id);
+
+function kind(t) {
+  t = String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if (t.includes("urgen")) return "urg";
+  if (t.includes("vie") || t.includes("service") || t.includes("anniv") || t.includes("auberge")) return "vie";
+  return "pro";
+}
+// date Grist (secondes depuis 1970) -> "AAAA-MM-JJ"
+function dkey(v) {
+  if (v == null || v === "") return null;
+  const d = typeof v === "number" ? new Date(v*1000) : new Date(v);
+  return isNaN(d) ? null : d.toISOString().slice(0,10);
+}
+const todayKey = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const fr = k => k.slice(8,10)+"/"+k.slice(5,7);
+
+function render() {
+  const today = todayKey();
+  const groups = { urg:[], pro:[], vie:[] };
+  rows.forEach(r => {
+    const txt = String(r.Message||"").trim();
+    if (!txt) return;
+    const d1 = dkey(r.Debut), d2 = dkey(r.Fin);
+    if ((d1 && d1 > today) || (d2 && d2 < today)) return;   // hors période
+    groups[kind(r.Type)].push({ id:r.id, txt, auteur:String(r.Auteur||"").trim(), d1, d2 });
+  });
+  Object.values(groups).forEach(g => g.sort((a,b) => (b.d1||"").localeCompare(a.d1||"")));
+
+  ["urg","pro","vie"].forEach(k => {
+    const list = $("l-"+k); list.innerHTML = "";
+    groups[k].forEach(it => {
+      const c = document.createElement("div"); c.className = "card";
+      const m = document.createElement("div"); m.className = "msg"; m.textContent = it.txt; c.appendChild(m);
+      const meta = [it.auteur, it.d2 && it.d2 !== today ? "jusqu’au "+fr(it.d2) : ""].filter(Boolean).join(" · ");
+      if (meta) { const e = document.createElement("div"); e.className = "meta"; e.textContent = meta; c.appendChild(e); }
+      const x = document.createElement("button"); x.className = "x"; x.textContent = "Supprimer";
+      x.onclick = async () => {
+        if (!x.classList.contains("sure")) { x.classList.add("sure"); x.textContent = "Confirmer ?"; setTimeout(() => { x.classList.remove("sure"); x.textContent = "Supprimer"; }, 3500); return; }
+        try { await grist.getTable().destroy(it.id); } catch (err) { say("Échec : " + (err.message || err), "err"); }
+      };
+      c.appendChild(x);
+      list.appendChild(c);
+    });
+    if (!groups[k].length) {
+      const n = document.createElement("div"); n.className = "none";
+      n.textContent = k === "urg" ? "✔ Aucune urgence" : "Rien à signaler";
+      list.appendChild(n);
+    }
+    $("n-"+k).textContent = groups[k].length;
+  });
+
+  const nu = groups.urg.length;
+  $("c-urg").classList.toggle("has", nu > 0);
+  const al = $("alert"); al.classList.toggle("on", nu > 0);
+  al.textContent = nu > 0 ? "🚨 " + nu + (nu > 1 ? " urgences à traiter" : " urgence à traiter") : "";
+  $("msg").style.display = "none"; $("cols").style.display = "grid";
+}
+
+function say(t, cls) { $("status").textContent = t; $("status").className = cls || ""; }
+const iso = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const utcSec = k => { const [y,m,d] = k.split("-").map(Number); return Date.UTC(y, m-1, d) / 1000; };
+function buildForm() {
+  $("f-auteur").innerHTML = '<option value="">Choisir…</option>' + AGENTS.map(a => `<option>${a}</option>`).join("");
+  $("f-d1").value = iso(new Date());
+  TYPES.forEach(t => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = t.v; b.setAttribute("aria-pressed","false");
+    b.onclick = () => { chosen = t.v; [...$("f-type").children].forEach(x => x.setAttribute("aria-pressed", x === b)); };
+    $("f-type").appendChild(b);
+  });
+}
+$("add").onclick = async () => {
+  const msg = $("f-msg").value.trim(), d1 = $("f-d1").value, d2 = $("f-d2").value || d1;
+  if (!chosen) return say("Choisissez un type.", "err");
+  if (!msg) return say("Écrivez un message.", "err");
+  if (!d1) return say("Choisissez une date de début.", "err");
+  if (d2 < d1) return say("La date de fin doit être après le début.", "err");
+  if (!cols || !cols.Type || !cols.Message) return say("Associez d’abord les colonnes dans le panneau de droite.", "err");
+  const fields = { [cols.Type]: chosen, [cols.Message]: msg };
+  if (cols.Auteur && $("f-auteur").value) fields[cols.Auteur] = $("f-auteur").value;
+  if (cols.Debut) fields[cols.Debut] = utcSec(d1);
+  if (cols.Fin) fields[cols.Fin] = utcSec(d2);
+  try { await grist.getTable().create({ fields }); say("Publié ✔", "ok"); $("f-msg").value = ""; $("f-d2").value = ""; }
+  catch (err) { say("Échec : " + (err.message || err), "err"); }
+};
+buildForm();
+setInterval(render, 60000);   // bascule seule à minuit
+grist.ready({
+  requiredAccess: "full",
+  columns: [
+    { name:"Type",    title:"Type (Urgent / Info pro / Vie du service)", type:"Text,Choice" },
+    { name:"Message", title:"Message", type:"Text,Any" },
+    { name:"Auteur",  title:"Auteur", type:"Text,Choice,Any", optional:true },
+    { name:"Debut",   title:"Date de début", type:"Date,DateTime,Any", optional:true },
+    { name:"Fin",     title:"Date de fin",   type:"Date,DateTime,Any", optional:true }
+  ]
+});
+grist.onRecords((recs, mappings) => {
+  cols = mappings;
+  const mapped = grist.mapColumnNames(recs);
+  if (mapped) { rows = mapped; render(); }
+  else { $("msg").style.display = "block"; $("msg").textContent = "Associez les colonnes dans le panneau de droite."; }
+});
+</script>
+</body>
+</html>
